@@ -1,0 +1,300 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprints
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWatchlistItem(data, userId, titleId) {
+      return data.keys().hasAll(['uid', 'titleId', 'title', 'mediaType', 'status', 'addedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'titleId', 'title', 'mediaType', 'status', 'notes', 'addedAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.titleId is string
+        && data.titleId == titleId
+        && isValidId(data.titleId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.mediaType in ['movie', 'series']
+        && data.status in ['queued', 'watching', 'completed']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.addedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInteraction(data, userId, titleId) {
+      return data.keys().hasAll(['uid', 'titleId', 'reaction', 'watchedEpisodesCount', 'watchedEpisodeKeys', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'titleId', 'reaction', 'watchedEpisodesCount', 'watchedEpisodeKeys', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.titleId is string
+        && data.titleId == titleId
+        && isValidId(data.titleId)
+        && data.reaction in ['love', 'like', 'not_for_me', 'none']
+        && data.watchedEpisodesCount is int
+        && data.watchedEpisodesCount >= 0
+        && data.watchedEpisodesCount <= 200
+        && data.watchedEpisodeKeys is list
+        && data.watchedEpisodeKeys.size() <= 200
+        && (data.watchedEpisodeKeys.size() == 0 || (data.watchedEpisodeKeys[0] is string && data.watchedEpisodeKeys[0].size() <= 64))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformConnection(data, userId, platformId) {
+      return data.keys().hasAll(['uid', 'platformId', 'platformName', 'connected', 'connectionMethod', 'importedCount', 'connectedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'platformId', 'platformName', 'connected', 'connectionMethod', 'importedCount', 'connectedAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.platformId is string
+        && data.platformId == platformId
+        && isValidId(data.platformId)
+        && data.platformName is string
+        && data.platformName.size() >= 1
+        && data.platformName.size() <= 80
+        && data.connected is bool
+        && data.connectionMethod in ['subscription', 'portal_sync', 'csv_import']
+        && data.importedCount is int
+        && data.importedCount >= 0
+        && data.importedCount <= 50000
+        && data.connectedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTasteSync(data, userId) {
+      return data.keys().hasAll(['uid', 'genreWeights', 'moodWeights', 'paceWeights', 'eraWeights', 'interactionCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'genreWeights', 'moodWeights', 'paceWeights', 'eraWeights', 'interactionCount', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.genreWeights is map
+        && data.genreWeights.size() <= 40
+        && data.moodWeights is map
+        && data.moodWeights.size() <= 40
+        && data.paceWeights is map
+        && data.paceWeights.size() <= 16
+        && data.eraWeights is map
+        && data.eraWeights.size() <= 24
+        && data.interactionCount is int
+        && data.interactionCount >= 0
+        && data.interactionCount <= 100000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedTitle(data, userId, titleId) {
+      return data.keys().hasAll([
+          'uid', 'titleId', 'title', 'mediaType', 'year',
+          'directorOrCreator', 'runtimeMin', 'rating', 'synopsis',
+          'genres', 'moods', 'pace', 'platformIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'titleId', 'title', 'mediaType', 'year',
+          'directorOrCreator', 'runtimeMin', 'rating', 'synopsis',
+          'genres', 'moods', 'pace', 'platformIds', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.titleId is string
+        && data.titleId == titleId
+        && isValidId(data.titleId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.mediaType in ['movie', 'series']
+        && data.year is int
+        && data.year >= 1890
+        && data.year <= 2100
+        && data.directorOrCreator is string
+        && data.directorOrCreator.size() >= 1
+        && data.directorOrCreator.size() <= 160
+        && data.runtimeMin is int
+        && data.runtimeMin >= 1
+        && data.runtimeMin <= 1000
+        && (data.rating is int || data.rating is float)
+        && data.rating >= 0
+        && data.rating <= 10
+        && data.synopsis is string
+        && data.synopsis.size() <= 1200
+        && data.genres is list
+        && data.genres.size() <= 8
+        && (data.genres.size() == 0 || (data.genres[0] is string && data.genres[0].size() <= 40))
+        && data.moods is list
+        && data.moods.size() <= 8
+        && (data.moods.size() == 0 || (data.moods[0] is string && data.moods[0].size() <= 40))
+        && data.pace in ['deliberate', 'steady', 'brisk', 'relentless']
+        && data.platformIds is list
+        && data.platformIds.size() <= 12
+        && (data.platformIds.size() == 0 || (data.platformIds[0] is string && data.platformIds[0].size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only private profile
+    match /users/{userId}/private/profile {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Owner-only local taste profile sync
+    match /users/{userId}/private/taste_sync {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidTasteSync(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidTasteSync(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['genreWeights', 'moodWeights', 'paceWeights', 'eraWeights', 'interactionCount', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Cross-platform watchlist items
+    match /users/{userId}/watchlist/{titleId} {
+      allow get: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidWatchlistItem(incoming(), userId, titleId)
+        && incoming().addedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidWatchlistItem(incoming(), userId, titleId)
+        && incoming().uid == existing().uid
+        && incoming().titleId == existing().titleId
+        && incoming().addedAt == existing().addedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+    }
+
+    // Title feedback reactions and episode progress
+    match /users/{userId}/interactions/{titleId} {
+      allow get: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidInteraction(incoming(), userId, titleId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidInteraction(incoming(), userId, titleId)
+        && incoming().uid == existing().uid
+        && incoming().titleId == existing().titleId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reaction', 'watchedEpisodesCount', 'watchedEpisodeKeys', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+    }
+
+    // Connected streaming platforms
+    match /users/{userId}/platforms/{platformId} {
+      allow get: if isValidId(userId) && isValidId(platformId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(platformId)
+        && isOwner(userId)
+        && isValidPlatformConnection(incoming(), userId, platformId)
+        && incoming().connectedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(platformId)
+        && isOwner(userId)
+        && isValidPlatformConnection(incoming(), userId, platformId)
+        && incoming().uid == existing().uid
+        && incoming().platformId == existing().platformId
+        && incoming().connectedAt == existing().connectedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['connected', 'connectionMethod', 'importedCount', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(platformId) && isOwner(userId);
+    }
+
+    // Dynamically synced title snapshots
+    match /users/{userId}/synced_titles/{titleId} {
+      allow get: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidSyncedTitle(incoming(), userId, titleId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(titleId)
+        && isOwner(userId)
+        && isValidSyncedTitle(incoming(), userId, titleId)
+        && incoming().uid == existing().uid
+        && incoming().titleId == existing().titleId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'year', 'directorOrCreator', 'runtimeMin', 'rating',
+          'synopsis', 'genres', 'moods', 'pace', 'platformIds', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(titleId) && isOwner(userId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Frameward",
+  "description": "Unified cross-platform movie and series discovery with an on-device learning taste engine and private Google profile sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

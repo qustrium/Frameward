@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "PrivateProfile": {
+      "title": "PrivateProfile",
+      "description": "Private user account metadata isolated under users/{userId}/private/profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "WatchlistItem": {
+      "title": "WatchlistItem",
+      "description": "A film or series saved to a user's cross-platform watchlist.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "series"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "watching", "completed"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "titleId", "title", "mediaType", "status", "addedAt", "updatedAt"]
+    },
+    "TitleInteraction": {
+      "title": "TitleInteraction",
+      "description": "User feedback (love, like, not_for_me, none) and watched episode tracking for a title.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reaction": {
+          "type": "string",
+          "enum": ["love", "like", "not_for_me", "none"]
+        },
+        "watchedEpisodesCount": {
+          "type": "number"
+        },
+        "watchedEpisodeKeys": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "titleId", "reaction", "watchedEpisodesCount", "watchedEpisodeKeys", "updatedAt"]
+    },
+    "PlatformConnection": {
+      "title": "PlatformConnection",
+      "description": "Connected streaming service preference and imported viewing history summary.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "platformId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "platformName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "connectionMethod": {
+          "type": "string",
+          "enum": ["subscription", "portal_sync", "csv_import"]
+        },
+        "importedCount": {
+          "type": "number"
+        },
+        "connectedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "platformId", "platformName", "connected", "connectionMethod", "importedCount", "connectedAt", "updatedAt"]
+    },
+    "TasteSync": {
+      "title": "TasteSync",
+      "description": "Encrypted/private sync of the user's on-device computed preference weights.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "genreWeights": {
+          "type": "object"
+        },
+        "moodWeights": {
+          "type": "object"
+        },
+        "paceWeights": {
+          "type": "object"
+        },
+        "eraWeights": {
+          "type": "object"
+        },
+        "interactionCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "genreWeights", "moodWeights", "paceWeights", "eraWeights", "interactionCount", "updatedAt"]
+    },
+    "SyncedTitle": {
+      "title": "SyncedTitle",
+      "description": "Metadata snapshot for dynamically synced movies and series interacted with or saved by the user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "series"]
+        },
+        "year": {
+          "type": "number"
+        },
+        "directorOrCreator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "runtimeMin": {
+          "type": "number"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "genres": {
+          "type": "array"
+        },
+        "moods": {
+          "type": "array"
+        },
+        "pace": {
+          "type": "string",
+          "enum": ["deliberate", "steady", "brisk", "relentless"]
+        },
+        "platformIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "titleId",
+        "title",
+        "mediaType",
+        "year",
+        "directorOrCreator",
+        "runtimeMin",
+        "rating",
+        "synopsis",
+        "genres",
+        "moods",
+        "pace",
+        "platformIds",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/PrivateProfile" },
+      "description": "Owner-only PII profile document."
+    },
+    "/users/{userId}/private/taste_sync": {
+      "schema": { "$ref": "#/entities/TasteSync" },
+      "description": "Owner-only synced local preference vector weights."
+    },
+    "/users/{userId}/watchlist/{titleId}": {
+      "schema": { "$ref": "#/entities/WatchlistItem" },
+      "description": "Owner-only cross-platform watchlist items."
+    },
+    "/users/{userId}/interactions/{titleId}": {
+      "schema": { "$ref": "#/entities/TitleInteraction" },
+      "description": "Owner-only feedback reactions and episode progress."
+    },
+    "/users/{userId}/platforms/{platformId}": {
+      "schema": { "$ref": "#/entities/PlatformConnection" },
+      "description": "Owner-only connected streaming services."
+    },
+    "/users/{userId}/synced_titles/{titleId}": {
+      "schema": { "$ref": "#/entities/SyncedTitle" },
+      "description": "Owner-only metadata snapshots for dynamically synced titles."
+    }
+  }
+}
