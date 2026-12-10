@@ -311,13 +311,41 @@ function mapJustWatchNode(edge: RawJustWatchEdge): MediaTitle | null {
   };
 }
 
+const GLOBAL_SYNC_REGIONS = ['US', 'GB', 'IN', 'KR', 'JP', 'FR', 'DE', 'BR'] as const;
+const GLOBAL_SEARCH_REGIONS = ['US', 'GB', 'IN', 'KR', 'JP'] as const;
+
+function decodeRegionCursors(rawCursor: string | null): Record<string, string | null> {
+  if (!rawCursor) return {};
+  try {
+    const json = Buffer.from(rawCursor, 'base64url').toString('utf8');
+    const parsed = JSON.parse(json) as Record<string, unknown>;
+    const out: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.length > 0) out[k] = v;
+    }
+    return out;
+  } catch {
+    return { US: rawCursor };
+  }
+}
+
+function encodeRegionCursors(cursors: Record<string, string | null>): string | null {
+  const nonEmpty = Object.fromEntries(
+    Object.entries(cursors).filter(([, v]) => typeof v === 'string' && v.length > 0)
+  );
+  if (Object.keys(nonEmpty).length === 0) return null;
+  return Buffer.from(JSON.stringify(nonEmpty), 'utf8').toString('base64url');
+}
+
 async function queryJustWatch(options: {
+  country?: string;
   first: number;
   after?: string | null;
   packages?: string[];
   searchQuery?: string;
   objectTypes?: Array<'MOVIE' | 'SHOW'>;
 }) {
+  const country = options.country || 'US';
   const filterParts: string[] = [];
   if (options.packages && options.packages.length > 0) {
     filterParts.push(`packages: ${JSON.stringify(options.packages)}`);
@@ -334,7 +362,7 @@ async function queryJustWatch(options: {
 
   const graphqlQuery = `
     query {
-      popularTitles(country: "US", first: ${Math.min(60, Math.max(1, options.first))}${afterClause}${filterClause}) {
+      popularTitles(country: ${JSON.stringify(country)}, first: ${Math.min(60, Math.max(1, options.first))}${afterClause}${filterClause}) {
         pageInfo {
           hasNextPage
           endCursor
@@ -343,7 +371,7 @@ async function queryJustWatch(options: {
           node {
             id
             objectType
-            content(country: "US", language: "en") {
+            content(country: ${JSON.stringify(country)}, language: "en") {
               title
               originalReleaseYear
               shortDescription
@@ -354,7 +382,7 @@ async function queryJustWatch(options: {
               credits { role name }
               scoring { imdbScore tmdbScore }
             }
-            offers(country: "US", platform: WEB) {
+            offers(country: ${JSON.stringify(country)}, platform: WEB) {
               monetizationType
               presentationType
               standardWebURL
@@ -395,6 +423,42 @@ async function queryJustWatch(options: {
     hasNextPage: Boolean(popular?.pageInfo?.hasNextPage),
     endCursor: popular?.pageInfo?.endCursor || null,
   };
+}
+
+function mergeGlobalChunks(chunks: MediaTitle[][]): MediaTitle[] {
+  const byKey = new Map<string, MediaTitle>();
+  const maxLen = chunks.reduce((max, arr) => Math.max(max, arr.length), 0);
+
+  // Interleave across regions so Discover shows global diversity from top to bottom
+  for (let i = 0; i < maxLen; i++) {
+    for (const chunk of chunks) {
+      const item = chunk[i];
+      if (!item) continue;
+      const sig = `${item.title.toLowerCase().replace(/[^a-z0-9]/g, '')}_${item.year}_${item.mediaType}`;
+      const existing = byKey.get(sig);
+      if (existing) {
+        const mergedOffers = [...existing.platforms];
+        for (const offer of item.platforms) {
+          if (!mergedOffers.some((p) => p.platformId === offer.platformId)) {
+            mergedOffers.push(offer);
+          }
+        }
+        byKey.set(sig, {
+          ...existing,
+          platforms: mergedOffers,
+          artwork: existing.artwork.imageUrl
+            ? existing.artwork
+            : item.artwork.imageUrl
+              ? { ...existing.artwork, imageUrl: item.artwork.imageUrl }
+              : existing.artwork,
+        });
+      } else {
+        byKey.set(sig, item);
+      }
+    }
+  }
+
+  return Array.from(byKey.values());
 }
 
 function stripHtmlTags(raw: string | null | undefined): string {
@@ -446,12 +510,12 @@ async function startServer() {
   const app = express();
   app.use(express.json());
 
-  // Sync popular movies & series across all or specific streaming platforms
+  // Sync popular movies & series across all regions and streaming platforms
   app.get('/api/catalog/sync', async (req, res) => {
     try {
       const platformParam = String(req.query.platform || 'all') as 'all' | PlatformId;
-      const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null;
-      const limit = Math.min(60, Math.max(10, Number(req.query.limit || 40)));
+      const rawCursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null;
+      const perRegionLimit = Math.min(45, Math.max(15, Number(req.query.limit || 32)));
       const mediaType = String(req.query.type || 'all');
 
       const packages =
@@ -466,21 +530,52 @@ async function startServer() {
             ? ['SHOW']
             : undefined;
 
-      const result = await queryJustWatch({
-        first: limit,
-        after: cursor,
-        packages,
-        objectTypes,
-      });
+      const prevCursors = decodeRegionCursors(rawCursor);
+      const regions = platformParam === 'all' ? GLOBAL_SYNC_REGIONS : GLOBAL_SYNC_REGIONS.slice(0, 6);
 
-      res.json(result);
+      const regionResults = await Promise.all(
+        regions.map(async (country) => {
+          const countryCursor = prevCursors[country] || null;
+          if (rawCursor && countryCursor === null && Object.keys(prevCursors).length > 0) {
+            return { country, items: [] as MediaTitle[], hasNextPage: false, endCursor: null as string | null };
+          }
+          try {
+            const r = await queryJustWatch({
+              country,
+              first: perRegionLimit,
+              after: countryCursor,
+              packages,
+              objectTypes,
+            });
+            return { country, ...r };
+          } catch {
+            return { country, items: [] as MediaTitle[], hasNextPage: false, endCursor: null as string | null };
+          }
+        })
+      );
+
+      const mergedItems = mergeGlobalChunks(regionResults.map((r) => r.items));
+      const nextCursors: Record<string, string | null> = {};
+      let anyHasNext = false;
+      for (const r of regionResults) {
+        if (r.hasNextPage && r.endCursor) {
+          nextCursors[r.country] = r.endCursor;
+          anyHasNext = true;
+        }
+      }
+
+      res.json({
+        items: mergedItems,
+        hasNextPage: anyHasNext,
+        endCursor: encodeRegionCursors(nextCursors),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog sync failed';
       res.status(502).json({ error: message, items: [], hasNextPage: false, endCursor: null });
     }
   });
 
-  // Live global search across all streaming movies & series
+  // Live global search across all regions and streaming movies & series
   app.get('/api/catalog/search', async (req, res) => {
     try {
       const q = String(req.query.q || '').trim();
@@ -489,13 +584,27 @@ async function startServer() {
         return;
       }
 
-      const result = await queryJustWatch({
-        first: 30,
-        searchQuery: q,
-        packages: ALL_PACKAGES,
-      });
+      const regionResults = await Promise.all(
+        GLOBAL_SEARCH_REGIONS.map(async (country) => {
+          try {
+            const r = await queryJustWatch({
+              country,
+              first: 20,
+              searchQuery: q,
+              packages: ALL_PACKAGES,
+            });
+            return r.items;
+          } catch {
+            return [] as MediaTitle[];
+          }
+        })
+      );
 
-      res.json(result);
+      res.json({
+        items: mergeGlobalChunks(regionResults),
+        hasNextPage: false,
+        endCursor: null,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Catalog search failed';
       res.status(502).json({ error: message, items: [], hasNextPage: false, endCursor: null });

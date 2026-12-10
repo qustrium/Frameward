@@ -38,7 +38,7 @@ function normalizeSearch(input: string): string {
 
 export function CatalogView({ onSelectTitle }: CatalogViewProps) {
   const {
-    catalog,
+    discoverCatalog,
     catalogSyncing,
     catalogHasMore,
     recommendations,
@@ -49,18 +49,18 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [liveSearching, setLiveSearching] = useState(false);
-  const [liveMatchedIds, setLiveMatchedIds] = useState<string[]>([]);
+  const [liveSearchResults, setLiveSearchResults] = useState<MediaTitle[]>([]);
   const [mediaFilter, setMediaFilter] = useState<'all' | MediaType>('all');
   const [platformFilter, setPlatformFilter] = useState<'all' | 'connected' | PlatformId>('all');
   const [genreFilter, setGenreFilter] = useState<'all' | GenreKey>('all');
-  const [sortBy, setSortBy] = useState<'recommended' | 'rating' | 'newest' | 'runtime'>('recommended');
+  const [sortBy, setSortBy] = useState<'popular' | 'rating' | 'newest' | 'runtime' | 'recommended'>('popular');
 
   // Debounced live global search across all streaming catalogs
   useEffect(() => {
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) {
       setLiveSearching(false);
-      setLiveMatchedIds([]);
+      setLiveSearchResults([]);
       return;
     }
     let cancelled = false;
@@ -68,7 +68,7 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     const timer = window.setTimeout(async () => {
       const results = await searchLiveCatalog(trimmed);
       if (!cancelled) {
-        setLiveMatchedIds(results.map((r) => r.id));
+        setLiveSearchResults(results);
         setLiveSearching(false);
       }
     }, 320);
@@ -86,11 +86,24 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     return map;
   }, [recommendations]);
 
-  const liveMatchedSet = useMemo(() => new Set(liveMatchedIds), [liveMatchedIds]);
+  const activeCatalogPool = useMemo(() => {
+    if (liveSearchResults.length === 0) return discoverCatalog;
+    const byId = new Map<string, MediaTitle>();
+    for (const item of discoverCatalog) byId.set(item.id, item);
+    for (const item of liveSearchResults) {
+      if (!byId.has(item.id)) byId.set(item.id, item);
+    }
+    return Array.from(byId.values());
+  }, [discoverCatalog, liveSearchResults]);
+
+  const liveMatchedSet = useMemo(
+    () => new Set(liveSearchResults.map((r) => r.id)),
+    [liveSearchResults]
+  );
 
   const filteredItems = useMemo(() => {
     const q = normalizeSearch(searchQuery);
-    const list = catalog.filter((item) => {
+    const list = activeCatalogPool.filter((item) => {
       if (mediaFilter !== 'all' && item.mediaType !== mediaFilter) return false;
       if (genreFilter !== 'all' && !item.genres.includes(genreFilter)) return false;
 
@@ -123,20 +136,23 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     });
 
     const sorted = [...list];
-    if (sortBy === 'recommended') {
+    if (sortBy === 'popular') {
+      // Deterministic global order (preserved from multi-region sync, with rating + id tie-break)
+      return sorted;
+    } else if (sortBy === 'recommended') {
       sorted.sort(
         (a, b) => (matchMap.get(b.id)?.matchPercent || 0) - (matchMap.get(a.id)?.matchPercent || 0)
       );
     } else if (sortBy === 'rating') {
-      sorted.sort((a, b) => b.rating - a.rating);
+      sorted.sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id));
     } else if (sortBy === 'newest') {
-      sorted.sort((a, b) => b.year - a.year);
+      sorted.sort((a, b) => b.year - a.year || b.rating - a.rating);
     } else if (sortBy === 'runtime') {
-      sorted.sort((a, b) => a.runtimeMin - b.runtimeMin);
+      sorted.sort((a, b) => a.runtimeMin - b.runtimeMin || b.rating - a.rating);
     }
     return sorted;
   }, [
-    catalog,
+    activeCatalogPool,
     searchQuery,
     mediaFilter,
     platformFilter,
@@ -152,13 +168,13 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     setMediaFilter('all');
     setPlatformFilter('all');
     setGenreFilter('all');
-    setSortBy('recommended');
+    setSortBy('popular');
   };
 
   const handlePlatformSelect = (nextFilter: 'all' | 'connected' | PlatformId) => {
     setPlatformFilter(nextFilter);
     if (nextFilter !== 'all' && nextFilter !== 'connected') {
-      const currentCount = catalog.filter((i) =>
+      const currentCount = discoverCatalog.filter((i) =>
         i.platforms.some((p) => p.platformId === nextFilter)
       ).length;
       if (currentCount < 15) {
@@ -179,7 +195,11 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
           searchLiveCatalog(trimmed),
           syncMoreCatalog(activeSyncTarget),
         ]);
-        setLiveMatchedIds((prev) => Array.from(new Set([...prev, ...results.map((r) => r.id)])));
+        setLiveSearchResults((prev) => {
+          const byId = new Map(prev.map((x) => [x.id, x]));
+          for (const r of results) byId.set(r.id, r);
+          return Array.from(byId.values());
+        });
       } finally {
         setLiveSearching(false);
       }
@@ -196,14 +216,14 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
             Cross-Platform Catalog
           </h1>
           <p className="mt-2 text-sm text-[#9C9990]">
-            Live-synced across Netflix, Prime Video, Apple TV+, Max, Disney+, Hulu, MUBI, Peacock,
-            and Paramount+. Search any movie or series globally.
+            Global index synced live from all regions across Netflix, Prime Video, Apple TV+, Max,
+            Disney+, Hulu, MUBI, Peacock, and Paramount+.
           </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
           <span className="text-xs font-mono text-[#9C9990] tabular-nums">
-            {filteredItems.length} of {catalog.length} synced
+            {filteredItems.length} of {activeCatalogPool.length} synced
           </span>
           <button
             type="button"
@@ -287,10 +307,11 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="w-full h-11 px-3 bg-[#13151B] border border-white/10 rounded-lg text-xs font-medium text-[#F4F1EA] focus:outline-none focus:border-[#D8A85A]"
             >
-              <option value="recommended">Best Local Match</option>
+              <option value="popular">Global Popularity</option>
               <option value="rating">Highest Rated</option>
               <option value="newest">Newest Releases</option>
               <option value="runtime">Shortest Runtime</option>
+              <option value="recommended">Best Local Match</option>
             </select>
           </div>
         </div>

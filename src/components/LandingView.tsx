@@ -12,7 +12,7 @@ interface LandingViewProps {
 }
 
 export function LandingView({ onNavigate, onSelectTitle }: LandingViewProps) {
-  const { user, catalog } = useFrameward();
+  const { user, discoverCatalog } = useFrameward();
   const spotlightItems = CATALOG_TITLES.slice(0, 5);
 
   return (
@@ -80,7 +80,7 @@ export function LandingView({ onNavigate, onSelectTitle }: LandingViewProps) {
                 <div>
                   <p className="text-xs font-mono text-[#E4B86E]">ON-DEVICE TASTE ENGINE</p>
                   <p className="mt-1 text-sm text-[#F4F1EA] tabular-nums">
-                    {catalog.length} synced titles indexed across {PLATFORM_LIST.length} official services
+                    {discoverCatalog.length} synced titles indexed across {PLATFORM_LIST.length} official services
                   </p>
                 </div>
                 <button

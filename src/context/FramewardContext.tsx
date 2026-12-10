@@ -42,58 +42,47 @@ import type {
   WatchlistStatus,
 } from '../types/media';
 
-const LOCAL_STORAGE_KEY = 'frameward_local_state_v2';
+const USER_STORAGE_PREFIX = 'frameward_user_state_v3_';
 
-interface LocalPersistedState {
+interface LocalUserState {
   interactions: Record<string, UserInteractionRecord>;
   watchlist: Record<string, WatchlistRecord>;
   platforms: Record<string, PlatformConnectionRecord>;
   importedTitleIds: string[];
-  syncedCatalog: MediaTitle[];
 }
 
-function loadLocalState(): LocalPersistedState {
+function emptyUserState(): LocalUserState {
+  return {
+    interactions: {},
+    watchlist: {},
+    platforms: {},
+    importedTitleIds: [],
+  };
+}
+
+function getUserStorageKey(uid: string | null): string {
+  return `${USER_STORAGE_PREFIX}${uid || 'guest'}`;
+}
+
+function loadLocalUserState(uid: string | null): LocalUserState {
   try {
-    const raw =
-      localStorage.getItem(LOCAL_STORAGE_KEY) ||
-      localStorage.getItem('frameward_local_state_v1');
-    if (!raw) {
-      return {
-        interactions: {},
-        watchlist: {},
-        platforms: {},
-        importedTitleIds: [],
-        syncedCatalog: [],
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<LocalPersistedState>;
+    const raw = localStorage.getItem(getUserStorageKey(uid));
+    if (!raw) return emptyUserState();
+    const parsed = JSON.parse(raw) as Partial<LocalUserState>;
     return {
       interactions: parsed.interactions || {},
       watchlist: parsed.watchlist || {},
       platforms: parsed.platforms || {},
       importedTitleIds: Array.isArray(parsed.importedTitleIds) ? parsed.importedTitleIds : [],
-      syncedCatalog: Array.isArray(parsed.syncedCatalog) ? parsed.syncedCatalog.slice(0, 240) : [],
     };
   } catch {
-    return {
-      interactions: {},
-      watchlist: {},
-      platforms: {},
-      importedTitleIds: [],
-      syncedCatalog: [],
-    };
+    return emptyUserState();
   }
 }
 
-function saveLocalState(state: LocalPersistedState) {
+function saveLocalUserState(uid: string | null, state: LocalUserState) {
   try {
-    localStorage.setItem(
-      LOCAL_STORAGE_KEY,
-      JSON.stringify({
-        ...state,
-        syncedCatalog: state.syncedCatalog.slice(0, 240),
-      })
-    );
+    localStorage.setItem(getUserStorageKey(uid), JSON.stringify(state));
   } catch {
     // Ignore storage quota errors in restricted sandboxes
   }
@@ -153,6 +142,7 @@ interface FramewardContextValue {
   authError: string | null;
   syncStatus: 'local_only' | 'syncing' | 'synced';
   catalog: MediaTitle[];
+  discoverCatalog: MediaTitle[];
   catalogSyncing: boolean;
   catalogHasMore: boolean;
   catalogSyncError: string | null;
@@ -185,14 +175,19 @@ interface FramewardContextValue {
 const FramewardContext = createContext<FramewardContextValue | null>(null);
 
 export function FramewardProvider({ children }: { children: React.ReactNode }) {
-  const initialLocal = useMemo(() => loadLocalState(), []);
+  const initialLocal = useMemo(() => loadLocalUserState(null), []);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'local_only' | 'syncing' | 'synced'>('local_only');
 
-  const [syncedCatalog, setSyncedCatalog] = useState<MediaTitle[]>(initialLocal.syncedCatalog);
+  // Shared deterministic Discover catalog (never mutated by account-specific Firestore synced_titles or searches)
+  const [syncedCatalog, setSyncedCatalog] = useState<MediaTitle[]>([]);
+  // Account-specific titles restored from Firestore or fetched via live search (available to Watchlist, Modal, For You)
+  const [personalSyncedTitles, setPersonalSyncedTitles] = useState<MediaTitle[]>([]);
+  const [searchCatalog, setSearchCatalog] = useState<MediaTitle[]>([]);
+
   const [catalogSyncing, setCatalogSyncing] = useState(false);
   const [catalogHasMore, setCatalogHasMore] = useState(true);
   const [catalogSyncError, setCatalogSyncError] = useState<string | null>(null);
@@ -212,26 +207,30 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     initialLocal.importedTitleIds
   );
 
-  const catalog = useMemo(() => {
+  const discoverCatalog = useMemo(() => {
     return mergeCatalogItems(CATALOG_TITLES, syncedCatalog);
   }, [syncedCatalog]);
+
+  const catalog = useMemo(() => {
+    return mergeCatalogItems(discoverCatalog, [...searchCatalog, ...personalSyncedTitles]);
+  }, [discoverCatalog, searchCatalog, personalSyncedTitles]);
 
   const staticIdSet = useMemo(() => new Set(CATALOG_TITLES.map((i) => i.id)), []);
   const catalogRef = useRef<MediaTitle[]>(catalog);
   catalogRef.current = catalog;
   const userRef = useRef<User | null>(user);
   userRef.current = user;
+  const activeStorageUidRef = useRef<string | null>(null);
 
-  // Persist local state whenever it changes
+  // Persist user-scoped local state whenever it changes
   useEffect(() => {
-    saveLocalState({
+    saveLocalUserState(activeStorageUidRef.current, {
       interactions,
       watchlist,
       platforms,
       importedTitleIds,
-      syncedCatalog,
     });
-  }, [interactions, watchlist, platforms, importedTitleIds, syncedCatalog]);
+  }, [interactions, watchlist, platforms, importedTitleIds]);
 
   // Compute local taste profile deterministically on-device
   const tasteProfile = useMemo(() => {
@@ -326,7 +325,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const missingItems = syncedCatalog
+    const missingItems = [...syncedCatalog, ...personalSyncedTitles]
       .filter(
         (item) =>
           item.id.startsWith('jw_') &&
@@ -369,7 +368,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
 
         if (Object.keys(posters).length === 0 || !isMountedRef.current) return;
 
-        setSyncedCatalog((prev) => {
+        const applyPosters = (prev: MediaTitle[]) => {
           let changed = false;
           const next = prev.map((entry) => {
             const url = posters[entry.id];
@@ -380,12 +379,15 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
             return entry;
           });
           return changed ? next : prev;
-        });
+        };
+
+        setSyncedCatalog(applyPosters);
+        setPersonalSyncedTitles(applyPosters);
       } catch {
         // Ignore transient poster lookup errors; CinemaPoster renders SVG fallback
       }
     })();
-  }, [syncedCatalog]);
+  }, [syncedCatalog, personalSyncedTitles]);
 
   const searchLiveCatalog = useCallback(async (queryText: string): Promise<MediaTitle[]> => {
     const clean = queryText.trim();
@@ -396,7 +398,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
         const data = (await resp.json()) as { items?: MediaTitle[] };
         const incoming = Array.isArray(data.items) ? data.items : [];
         if (incoming.length > 0) {
-          setSyncedCatalog((prev) => mergeCatalogItems(prev, incoming));
+          setSearchCatalog((prev) => mergeCatalogItems(prev, incoming));
           return incoming;
         }
       }
@@ -405,7 +407,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     }
     const fallback = await searchFallbackCatalog(clean);
     if (fallback.length > 0) {
-      setSyncedCatalog((prev) => mergeCatalogItems(prev, fallback));
+      setSearchCatalog((prev) => mergeCatalogItems(prev, fallback));
     }
     return fallback;
   }, []);
@@ -513,9 +515,28 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     [staticIdSet]
   );
 
-  // Listen to Firebase Auth state
+  // Listen to Firebase Auth state and keep each account's local state strictly isolated
+  const prevAuthUidRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      const nextUid = firebaseUser?.uid || null;
+      const prevUid = prevAuthUidRef.current;
+
+      if (prevUid !== nextUid) {
+        activeStorageUidRef.current = nextUid;
+        if (prevUid === undefined || prevUid !== null) {
+          // On initial auth resolution with a signed-in user, or switching/signing out from an account:
+          // load that specific account's scoped state so no previous account's data ever leaks.
+          const scoped = loadLocalUserState(nextUid);
+          setInteractions(scoped.interactions);
+          setWatchlist(scoped.watchlist);
+          setPlatforms(scoped.platforms);
+          setImportedTitleIds(scoped.importedTitleIds);
+          setPersonalSyncedTitles([]);
+        }
+        prevAuthUidRef.current = nextUid;
+      }
+
       setUser(firebaseUser);
       setAuthReady(true);
       if (!firebaseUser) {
@@ -684,26 +705,22 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
       wlQuery,
       (snapshot) => {
         if (!active) return;
-        if (!snapshot.empty) {
-          setWatchlist((prev) => {
-            const next = { ...prev };
-            snapshot.forEach((docSnap) => {
-              const d = docSnap.data();
-              const titleId = String(d.titleId || docSnap.id);
-              next[titleId] = {
-                titleId,
-                title: String(d.title || ''),
-                mediaType: d.mediaType === 'series' ? 'series' : 'movie',
-                status:
-                  d.status === 'watching' || d.status === 'completed' ? d.status : 'queued',
-                notes: typeof d.notes === 'string' ? d.notes : '',
-                addedAtMs: d.addedAt?.toMillis ? d.addedAt.toMillis() : Date.now(),
-                updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
-              };
-            });
-            return next;
-          });
-        }
+        const next: Record<string, WatchlistRecord> = {};
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const titleId = String(d.titleId || docSnap.id);
+          next[titleId] = {
+            titleId,
+            title: String(d.title || ''),
+            mediaType: d.mediaType === 'series' ? 'series' : 'movie',
+            status:
+              d.status === 'watching' || d.status === 'completed' ? d.status : 'queued',
+            notes: typeof d.notes === 'string' ? d.notes : '',
+            addedAtMs: d.addedAt?.toMillis ? d.addedAt.toMillis() : Date.now(),
+            updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
+          };
+        });
+        setWatchlist(next);
         setSyncStatus('synced');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, watchlistPath)
@@ -720,32 +737,28 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
       intQuery,
       (snapshot) => {
         if (!active) return;
-        if (!snapshot.empty) {
-          setInteractions((prev) => {
-            const next = { ...prev };
-            snapshot.forEach((docSnap) => {
-              const d = docSnap.data();
-              const titleId = String(d.titleId || docSnap.id);
-              const keys = Array.isArray(d.watchedEpisodeKeys)
-                ? d.watchedEpisodeKeys.filter((k): k is string => typeof k === 'string')
-                : [];
-              next[titleId] = {
-                titleId,
-                reaction:
-                  d.reaction === 'love' ||
-                  d.reaction === 'like' ||
-                  d.reaction === 'not_for_me'
-                    ? d.reaction
-                    : 'none',
-                watchedEpisodeKeys: keys,
-                watchedEpisodesCount:
-                  typeof d.watchedEpisodesCount === 'number' ? d.watchedEpisodesCount : keys.length,
-                updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
-              };
-            });
-            return next;
-          });
-        }
+        const next: Record<string, UserInteractionRecord> = {};
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const titleId = String(d.titleId || docSnap.id);
+          const keys = Array.isArray(d.watchedEpisodeKeys)
+            ? d.watchedEpisodeKeys.filter((k): k is string => typeof k === 'string')
+            : [];
+          next[titleId] = {
+            titleId,
+            reaction:
+              d.reaction === 'love' ||
+              d.reaction === 'like' ||
+              d.reaction === 'not_for_me'
+                ? d.reaction
+                : 'none',
+            watchedEpisodeKeys: keys,
+            watchedEpisodesCount:
+              typeof d.watchedEpisodesCount === 'number' ? d.watchedEpisodesCount : keys.length,
+            updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
+          };
+        });
+        setInteractions(next);
         setSyncStatus('synced');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, interactionsPath)
@@ -762,34 +775,30 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
       platQuery,
       (snapshot) => {
         if (!active) return;
-        if (!snapshot.empty) {
-          setPlatforms((prev) => {
-            const next = { ...prev };
-            snapshot.forEach((docSnap) => {
-              const d = docSnap.data();
-              const platformId = String(d.platformId || docSnap.id) as PlatformId;
-              next[platformId] = {
-                platformId,
-                platformName: String(d.platformName || platformId),
-                connected: Boolean(d.connected),
-                connectionMethod:
-                  d.connectionMethod === 'portal_sync' || d.connectionMethod === 'csv_import'
-                    ? d.connectionMethod
-                    : 'subscription',
-                importedCount: typeof d.importedCount === 'number' ? d.importedCount : 0,
-                connectedAtMs: d.connectedAt?.toMillis ? d.connectedAt.toMillis() : Date.now(),
-                updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
-              };
-            });
-            return next;
-          });
-        }
+        const next: Record<string, PlatformConnectionRecord> = {};
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const platformId = String(d.platformId || docSnap.id) as PlatformId;
+          next[platformId] = {
+            platformId,
+            platformName: String(d.platformName || platformId),
+            connected: Boolean(d.connected),
+            connectionMethod:
+              d.connectionMethod === 'portal_sync' || d.connectionMethod === 'csv_import'
+                ? d.connectionMethod
+                : 'subscription',
+            importedCount: typeof d.importedCount === 'number' ? d.importedCount : 0,
+            connectedAtMs: d.connectedAt?.toMillis ? d.connectedAt.toMillis() : Date.now(),
+            updatedAtMs: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now(),
+          };
+        });
+        setPlatforms(next);
         setSyncStatus('synced');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, platformsPath)
     );
 
-    // Subscribe to Synced Title Snapshots (restores any dynamically synced movies across devices)
+    // Subscribe to Personal Synced Title Snapshots (for Watchlist / For You without altering shared Discover)
     const syncedPath = `users/${uid}/synced_titles`;
     const syncedQuery = query(
       collection(db, 'users', uid, 'synced_titles'),
@@ -846,14 +855,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
           });
         });
 
-        if (restored.length > 0) {
-          setSyncedCatalog((prev) => {
-            const existingIds = new Set(prev.map((x) => x.id));
-            const genuinelyNew = restored.filter((r) => !existingIds.has(r.id));
-            if (genuinelyNew.length === 0) return prev;
-            return mergeCatalogItems(prev, genuinelyNew);
-          });
-        }
+        setPersonalSyncedTitles(restored);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, syncedPath)
     );
@@ -1144,9 +1146,6 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
 
       setPlatforms((prev) => ({ ...prev, [platformId]: record }));
 
-      // Also sync live movies for that platform when user connects it
-      void syncMoreCatalog(platformId, true);
-
       if (user && user.emailVerified) {
         const path = `users/${user.uid}/platforms/${platformId}`;
         const ref = doc(db, 'users', user.uid, 'platforms', platformId);
@@ -1176,7 +1175,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [platforms, user, syncMoreCatalog]
+    [platforms, user]
   );
 
   const disconnectPlatform = useCallback(
@@ -1258,6 +1257,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     authError,
     syncStatus,
     catalog,
+    discoverCatalog,
     catalogSyncing,
     catalogHasMore,
     catalogSyncError,

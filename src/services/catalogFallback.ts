@@ -12,10 +12,35 @@ import type {
 } from '../types/media';
 
 const TVMAZE_BASE_URL = 'https://api.tvmaze.com';
-const ITUNES_TOP_MOVIES_RSS = 'https://itunes.apple.com/us/rss/topmovies/limit=60/json';
-const ITUNES_TOP_RENTALS_RSS = 'https://itunes.apple.com/us/rss/topvideorentals/limit=60/json';
 
-const TVMAZE_PAGES = [0, 180, 220, 250, 280, 120, 60, 20];
+const TVMAZE_PAGES = [310, 290, 250, 220, 180, 120, 60, 20, 0, 270, 240, 200, 150, 90, 40];
+
+const GLOBAL_ITUNES_FEEDS_PAGE_0 = [
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/gb/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/in/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/ca/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/au/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/sg/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/us/rss/topvideorentals/limit=60/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4401/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4402/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4405/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4408/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4416/json',
+];
+
+const GLOBAL_ITUNES_FEEDS_PAGE_1 = [
+  'https://itunes.apple.com/ie/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/za/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/nz/rss/topmovies/limit=60/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4403/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4404/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4410/json',
+  'https://itunes.apple.com/us/rss/topmovies/limit=60/genre=4412/json',
+  'https://itunes.apple.com/gb/rss/topmovies/limit=60/genre=4401/json',
+  'https://itunes.apple.com/in/rss/topmovies/limit=60/genre=4405/json',
+];
 
 const MOTIFS: PosterArtwork['motif'][] = [
   'noir_horizon',
@@ -348,7 +373,7 @@ function mapItunesRssMovie(entry: RawItunesRssEntry): MediaTitle | null {
     rating: Number((7.2 + ((h % 18) / 10)).toFixed(1)),
     maturity: genres.includes('Horror') || genres.includes('Thriller') ? 'R' : 'PG-13',
     synopsis: (entry.summary?.label || `${title} (${year})`).trim().slice(0, 1000),
-    editorialNote: 'Synced from digital film charts across Apple TV and Prime Video.',
+    editorialNote: 'Synced from global cinema charts across Apple TV and Prime Video.',
     genres,
     moods,
     pace,
@@ -444,64 +469,91 @@ function mapItunesSearchMovie(item: RawItunesSearchItem): MediaTitle | null {
   };
 }
 
+function dedupeAndInterleave(chunks: MediaTitle[][]): MediaTitle[] {
+  const bySig = new Map<string, MediaTitle>();
+  const maxLen = chunks.reduce((max, arr) => Math.max(max, arr.length), 0);
+
+  for (let i = 0; i < maxLen; i++) {
+    for (const chunk of chunks) {
+      const item = chunk[i];
+      if (!item) continue;
+      const sig = `${item.title.toLowerCase().replace(/[^a-z0-9]/g, '')}_${item.year}_${item.mediaType}`;
+      if (!bySig.has(sig)) {
+        bySig.set(sig, item);
+      }
+    }
+  }
+  return Array.from(bySig.values());
+}
+
 export async function syncFallbackCatalogPage(
   platformFilter: 'all' | PlatformId,
   pageIndex: number
 ): Promise<{ items: MediaTitle[]; hasNextPage: boolean }> {
-  const tvPage = TVMAZE_PAGES[pageIndex % TVMAZE_PAGES.length];
-  const pagesToFetch =
-    platformFilter === 'all'
-      ? [tvPage]
-      : [tvPage, TVMAZE_PAGES[(pageIndex + 1) % TVMAZE_PAGES.length]];
-  const tasks: Array<Promise<MediaTitle[]>> = [];
+  const batchSize = 3;
+  const startIdx = (pageIndex * batchSize) % TVMAZE_PAGES.length;
+  const pagesToFetch = [
+    TVMAZE_PAGES[startIdx % TVMAZE_PAGES.length],
+    TVMAZE_PAGES[(startIdx + 1) % TVMAZE_PAGES.length],
+    TVMAZE_PAGES[(startIdx + 2) % TVMAZE_PAGES.length],
+  ];
 
-  for (const pg of pagesToFetch) {
-    tasks.push(
-      fetch(`${TVMAZE_BASE_URL}/shows?page=${pg}`)
-        .then((res) => (res.ok ? res.json() : []))
-        .then((shows: RawTvMazeShow[]) => {
-          if (!Array.isArray(shows)) return [];
-          const mapped = shows
-            .map((s) => mapTvMazeShow(s, false))
-            .filter((x): x is MediaTitle => x !== null);
-          if (platformFilter !== 'all') {
-            return mapped
-              .filter((item) => item.platforms.some((p) => p.platformId === platformFilter))
-              .slice(0, 35);
-          }
-          return mapped.sort((a, b) => b.rating - a.rating).slice(0, 32);
-        })
-        .catch(() => [])
-    );
-  }
+  const tvTasks: Array<Promise<MediaTitle[]>> = pagesToFetch.map((pg) =>
+    fetch(`${TVMAZE_BASE_URL}/shows?page=${pg}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((shows: RawTvMazeShow[]) => {
+        if (!Array.isArray(shows)) return [];
+        const mapped = shows
+          .map((s) => mapTvMazeShow(s, false))
+          .filter((x): x is MediaTitle => x !== null)
+          .sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id));
+        if (platformFilter !== 'all') {
+          return mapped
+            .filter((item) => item.platforms.some((p) => p.platformId === platformFilter))
+            .slice(0, 45);
+        }
+        return mapped.slice(0, 40);
+      })
+      .catch(() => [])
+  );
 
-  if (
-    pageIndex === 0 &&
+  const movieFeeds =
+    pageIndex === 0
+      ? GLOBAL_ITUNES_FEEDS_PAGE_0
+      : pageIndex === 1
+        ? GLOBAL_ITUNES_FEEDS_PAGE_1
+        : [];
+
+  const movieTasks: Array<Promise<MediaTitle[]>> =
+    movieFeeds.length > 0 &&
     (platformFilter === 'all' ||
       platformFilter === 'apple_tv' ||
       platformFilter === 'prime_video')
-  ) {
-    tasks.push(
-      Promise.all([
-        fetch(ITUNES_TOP_MOVIES_RSS).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(ITUNES_TOP_RENTALS_RSS).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      ]).then(([topMovies, topRentals]) => {
-        const entries: RawItunesRssEntry[] = [
-          ...(Array.isArray(topMovies?.feed?.entry) ? topMovies.feed.entry : []),
-          ...(Array.isArray(topRentals?.feed?.entry) ? topRentals.feed.entry : []),
-        ];
-        return entries
-          .map(mapItunesRssMovie)
-          .filter((x): x is MediaTitle => x !== null)
-          .slice(0, 48);
-      })
-    );
-  }
+      ? movieFeeds.map((feedUrl) =>
+          fetch(feedUrl)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+              const entries: RawItunesRssEntry[] = Array.isArray(data?.feed?.entry)
+                ? data.feed.entry
+                : [];
+              return entries
+                .map(mapItunesRssMovie)
+                .filter((x): x is MediaTitle => x !== null)
+                .slice(0, 40);
+            })
+            .catch(() => [] as MediaTitle[])
+        )
+      : [];
 
-  const chunks = await Promise.all(tasks);
+  const [tvChunks, movieChunks] = await Promise.all([
+    Promise.all(tvTasks),
+    Promise.all(movieTasks),
+  ]);
+
+  const interleaved = dedupeAndInterleave([...movieChunks, ...tvChunks]);
   return {
-    items: chunks.flat(),
-    hasNextPage: pageIndex + 1 < TVMAZE_PAGES.length,
+    items: interleaved,
+    hasNextPage: (pageIndex + 1) * batchSize < TVMAZE_PAGES.length,
   };
 }
 
