@@ -26,6 +26,16 @@ const ALL_GENRES: GenreKey[] = [
   'Music',
 ];
 
+function normalizeSearch(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function CatalogView({ onSelectTitle }: CatalogViewProps) {
   const {
     catalog,
@@ -39,6 +49,7 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [liveSearching, setLiveSearching] = useState(false);
+  const [liveMatchedIds, setLiveMatchedIds] = useState<string[]>([]);
   const [mediaFilter, setMediaFilter] = useState<'all' | MediaType>('all');
   const [platformFilter, setPlatformFilter] = useState<'all' | 'connected' | PlatformId>('all');
   const [genreFilter, setGenreFilter] = useState<'all' | GenreKey>('all');
@@ -49,14 +60,22 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) {
       setLiveSearching(false);
+      setLiveMatchedIds([]);
       return;
     }
+    let cancelled = false;
     setLiveSearching(true);
     const timer = window.setTimeout(async () => {
-      await searchLiveCatalog(trimmed);
-      setLiveSearching(false);
-    }, 350);
-    return () => window.clearTimeout(timer);
+      const results = await searchLiveCatalog(trimmed);
+      if (!cancelled) {
+        setLiveMatchedIds(results.map((r) => r.id));
+        setLiveSearching(false);
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [searchQuery, searchLiveCatalog]);
 
   const matchMap = useMemo(() => {
@@ -67,8 +86,10 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
     return map;
   }, [recommendations]);
 
+  const liveMatchedSet = useMemo(() => new Set(liveMatchedIds), [liveMatchedIds]);
+
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearch(searchQuery);
     const list = catalog.filter((item) => {
       if (mediaFilter !== 'all' && item.mediaType !== mediaFilter) return false;
       if (genreFilter !== 'all' && !item.genres.includes(genreFilter)) return false;
@@ -85,15 +106,17 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
       }
 
       if (q) {
-        const haystack = [
-          item.title,
-          item.directorOrCreator,
-          ...item.cast,
-          ...item.genres,
-          ...item.moods,
-        ]
-          .join(' ')
-          .toLowerCase();
+        if (liveMatchedSet.has(item.id)) return true;
+        const haystack = normalizeSearch(
+          [
+            item.title,
+            item.directorOrCreator,
+            item.synopsis,
+            ...item.cast,
+            ...item.genres,
+            ...item.moods,
+          ].join(' ')
+        );
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -112,7 +135,17 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
       sorted.sort((a, b) => a.runtimeMin - b.runtimeMin);
     }
     return sorted;
-  }, [catalog, searchQuery, mediaFilter, platformFilter, genreFilter, sortBy, connectedPlatformIds, matchMap]);
+  }, [
+    catalog,
+    searchQuery,
+    mediaFilter,
+    platformFilter,
+    genreFilter,
+    sortBy,
+    connectedPlatformIds,
+    matchMap,
+    liveMatchedSet,
+  ]);
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -137,6 +170,24 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
   const activeSyncTarget: 'all' | PlatformId =
     platformFilter === 'connected' ? 'all' : platformFilter;
 
+  const handleSyncAndSearch = async () => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length >= 2) {
+      setLiveSearching(true);
+      try {
+        const [results] = await Promise.all([
+          searchLiveCatalog(trimmed),
+          syncMoreCatalog(activeSyncTarget),
+        ]);
+        setLiveMatchedIds((prev) => Array.from(new Set([...prev, ...results.map((r) => r.id)])));
+      } finally {
+        setLiveSearching(false);
+      }
+    } else {
+      await syncMoreCatalog(activeSyncTarget);
+    }
+  };
+
   return (
     <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
@@ -156,12 +207,12 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
           </span>
           <button
             type="button"
-            disabled={catalogSyncing}
-            onClick={() => void syncMoreCatalog(activeSyncTarget)}
+            disabled={catalogSyncing || liveSearching}
+            onClick={() => void handleSyncAndSearch()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-white/15 text-[#F4F1EA] hover:border-[#D8A85A] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${catalogSyncing ? 'animate-spin' : ''}`} />
-            <span>{catalogSyncing ? 'Syncing...' : 'Sync More Titles'}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${catalogSyncing || liveSearching ? 'animate-spin' : ''}`} />
+            <span>{catalogSyncing || liveSearching ? 'Syncing...' : 'Sync More Titles'}</span>
           </button>
         </div>
       </div>
@@ -176,6 +227,12 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSyncAndSearch();
+                }
+              }}
               placeholder="Search any movie, series, director, or actor..."
               aria-label="Search catalog"
               className="w-full h-11 pl-10 pr-24 bg-[#13151B] border border-white/10 rounded-lg text-sm text-[#F4F1EA] placeholder:text-[#6E6C66] focus:outline-none focus:border-[#D8A85A]"
@@ -286,20 +343,33 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
 
       {/* Results Grid */}
       {filteredItems.length === 0 ? (
-        <div className="py-16 text-center bg-[#13151B] border border-white/[0.08] rounded-xl space-y-4">
+        <div className="py-16 px-6 text-center bg-[#13151B] border border-white/[0.08] rounded-xl space-y-4">
           <p className="text-base font-medium text-[#F4F1EA]">
-            {liveSearching ? 'Searching across streaming platforms...' : 'No titles match your active filters.'}
+            {liveSearching || catalogSyncing
+              ? 'Searching and syncing across streaming platforms...'
+              : 'No titles match your active filters.'}
           </p>
           <p className="text-sm text-[#9C9990]">
-            Try clearing your search query or switching streaming platforms.
+            Sync additional titles across platforms or clear your filters to browse more releases.
           </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#D8A85A] text-[#0A0B0E] hover:bg-[#E4B86E] transition-colors cursor-pointer"
-          >
-            Reset All Filters
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              disabled={catalogSyncing || liveSearching}
+              onClick={() => void handleSyncAndSearch()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#D8A85A] text-[#0A0B0E] hover:bg-[#E4B86E] transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${catalogSyncing || liveSearching ? 'animate-spin' : ''}`} />
+              <span>Sync & Search More Content</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-4 py-2 text-xs font-semibold rounded-lg border border-white/15 text-[#F4F1EA] hover:border-[#D8A85A] transition-colors cursor-pointer"
+            >
+              Reset All Filters
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-8">
@@ -317,17 +387,19 @@ export function CatalogView({ onSelectTitle }: CatalogViewProps) {
             })}
           </div>
 
-          {catalogHasMore && !searchQuery.trim() && (
+          {catalogHasMore && (
             <div className="flex justify-center pt-2">
               <button
                 type="button"
-                disabled={catalogSyncing}
-                onClick={() => void syncMoreCatalog(activeSyncTarget)}
+                disabled={catalogSyncing || liveSearching}
+                onClick={() => void handleSyncAndSearch()}
                 className="inline-flex items-center gap-2 px-6 py-3 text-xs font-semibold rounded-lg bg-[#13151B] border border-white/15 text-[#F4F1EA] hover:border-[#D8A85A] transition-colors disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${catalogSyncing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${catalogSyncing || liveSearching ? 'animate-spin' : ''}`} />
                 <span>
-                  {catalogSyncing ? 'Syncing More Titles...' : 'Load & Sync More Available Titles'}
+                  {catalogSyncing || liveSearching
+                    ? 'Syncing More Titles...'
+                    : 'Load & Sync More Available Titles'}
                 </span>
               </button>
             </div>

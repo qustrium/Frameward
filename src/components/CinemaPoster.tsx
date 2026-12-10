@@ -7,14 +7,46 @@ interface CinemaPosterProps {
 }
 
 export function CinemaPoster({ item, className = '' }: CinemaPosterProps) {
-  const [imgFailed, setImgFailed] = useState(false);
   const { artwork } = item;
+  const [attempt, setAttempt] = useState(0);
+  const [activeSrc, setActiveSrc] = useState<string | undefined>(artwork.imageUrl);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
+    setAttempt(0);
+    setActiveSrc(artwork.imageUrl);
     setImgFailed(false);
   }, [artwork.imageUrl]);
 
-  if (artwork.imageUrl && !imgFailed) {
+  const handleImageError = () => {
+    if (!artwork.imageUrl) {
+      setImgFailed(true);
+      return;
+    }
+
+    if (attempt === 0 && artwork.imageUrl.includes('/s592/')) {
+      setAttempt(1);
+      setActiveSrc(artwork.imageUrl.replace('/s592/', '/s332/'));
+      return;
+    }
+
+    if (attempt < 2) {
+      const nextAttempt = attempt + 1;
+      setAttempt(nextAttempt);
+      const baseSrc = artwork.imageUrl.includes('/s592/')
+        ? artwork.imageUrl.replace('/s592/', '/s332/')
+        : artwork.imageUrl;
+      const delay = 350 + Math.floor(Math.random() * 550);
+      window.setTimeout(() => {
+        setActiveSrc(`${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${nextAttempt}`);
+      }, delay);
+      return;
+    }
+
+    setImgFailed(true);
+  };
+
+  if (activeSrc && !imgFailed) {
     return (
       <div
         className={`relative overflow-hidden bg-[#13151B] ${className}`}
@@ -23,11 +55,12 @@ export function CinemaPoster({ item, className = '' }: CinemaPosterProps) {
         }}
       >
         <img
-          src={artwork.imageUrl}
+          src={activeSrc}
           alt={`${item.title} (${item.year}) cinema artwork`}
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setImgFailed(true)}
+          decoding="async"
+          onError={handleImageError}
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
         />
         <div

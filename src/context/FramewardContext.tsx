@@ -21,6 +21,11 @@ import {
   rankRecommendations,
   trainLocalTasteProfile,
 } from '../engine/localRecommender';
+import {
+  fetchFallbackSeriesEpisodes,
+  searchFallbackCatalog,
+  syncFallbackCatalogPage,
+} from '../services/catalogFallback';
 import type {
   GenreKey,
   LocalTasteProfile,
@@ -192,6 +197,7 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
   const [catalogHasMore, setCatalogHasMore] = useState(true);
   const [catalogSyncError, setCatalogSyncError] = useState<string | null>(null);
   const cursorMapRef = useRef<Record<string, string | null>>({});
+  const fallbackPageMapRef = useRef<Record<string, number>>({});
 
   const [interactions, setInteractions] = useState<Record<string, UserInteractionRecord>>(
     initialLocal.interactions
@@ -261,24 +267,34 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
         });
         if (cursor) params.set('cursor', cursor);
 
-        const resp = await fetch(`/api/catalog/sync?${params.toString()}`);
-        if (!resp.ok) {
-          throw new Error(`Catalog sync failed (${resp.status})`);
+        try {
+          const resp = await fetch(`/api/catalog/sync?${params.toString()}`);
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              items?: MediaTitle[];
+              hasNextPage?: boolean;
+              endCursor?: string | null;
+            };
+            const incoming = Array.isArray(data.items) ? data.items : [];
+            if (incoming.length > 0) {
+              cursorMapRef.current[cursorKey] = data.endCursor || null;
+              setCatalogHasMore(Boolean(data.hasNextPage));
+              setSyncedCatalog((prev) => mergeCatalogItems(prev, incoming));
+              return incoming.length;
+            }
+          }
+        } catch {
+          // Fall through to browser-direct CORS catalog sync when backend /api is unavailable
         }
-        const data = (await resp.json()) as {
-          items?: MediaTitle[];
-          hasNextPage?: boolean;
-          endCursor?: string | null;
-        };
 
-        const incoming = Array.isArray(data.items) ? data.items : [];
-        cursorMapRef.current[cursorKey] = data.endCursor || null;
-        setCatalogHasMore(Boolean(data.hasNextPage));
-
-        if (incoming.length > 0) {
-          setSyncedCatalog((prev) => mergeCatalogItems(prev, incoming));
+        const pageIdx = resetCursor ? 0 : fallbackPageMapRef.current[cursorKey] || 0;
+        const fb = await syncFallbackCatalogPage(platformFilter, pageIdx);
+        fallbackPageMapRef.current[cursorKey] = pageIdx + 1;
+        setCatalogHasMore(fb.hasNextPage);
+        if (fb.items.length > 0) {
+          setSyncedCatalog((prev) => mergeCatalogItems(prev, fb.items));
         }
-        return incoming.length;
+        return fb.items.length;
       } catch (err) {
         setCatalogSyncError(
           err instanceof Error ? err.message : 'Unable to sync catalog right now.'
@@ -310,27 +326,47 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const missingIds = syncedCatalog
+    const missingItems = syncedCatalog
       .filter(
         (item) =>
           item.id.startsWith('jw_') &&
           !item.artwork.imageUrl &&
           !hydratedPosterIdsRef.current.has(item.id)
       )
-      .map((item) => item.id)
       .slice(0, 60);
 
-    if (missingIds.length === 0) return;
+    if (missingItems.length === 0) return;
+    const missingIds = missingItems.map((item) => item.id);
     missingIds.forEach((id) => hydratedPosterIdsRef.current.add(id));
 
     void (async () => {
       try {
-        const resp = await fetch(
-          `/api/catalog/posters?ids=${encodeURIComponent(missingIds.join(','))}`
-        );
-        if (!resp.ok || !isMountedRef.current) return;
-        const data = (await resp.json()) as { posters?: Record<string, string> };
-        const posters = data.posters || {};
+        let posters: Record<string, string> = {};
+        try {
+          const resp = await fetch(
+            `/api/catalog/posters?ids=${encodeURIComponent(missingIds.join(','))}`
+          );
+          if (resp.ok) {
+            const data = (await resp.json()) as { posters?: Record<string, string> };
+            posters = data.posters || {};
+          }
+        } catch {
+          // Backend /api unavailable (e.g. GitHub Pages)
+        }
+
+        if (Object.keys(posters).length === 0) {
+          const seriesMissing = missingItems.filter((m) => m.mediaType === 'series').slice(0, 10);
+          await Promise.all(
+            seriesMissing.map(async (m) => {
+              const matches = await searchFallbackCatalog(m.title);
+              const hit = matches.find((x) => x.artwork.imageUrl);
+              if (hit?.artwork.imageUrl) {
+                posters[m.id] = hit.artwork.imageUrl;
+              }
+            })
+          );
+        }
+
         if (Object.keys(posters).length === 0 || !isMountedRef.current) return;
 
         setSyncedCatalog((prev) => {
@@ -356,16 +392,22 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     if (!clean) return [];
     try {
       const resp = await fetch(`/api/catalog/search?q=${encodeURIComponent(clean)}`);
-      if (!resp.ok) return [];
-      const data = (await resp.json()) as { items?: MediaTitle[] };
-      const incoming = Array.isArray(data.items) ? data.items : [];
-      if (incoming.length > 0) {
-        setSyncedCatalog((prev) => mergeCatalogItems(prev, incoming));
+      if (resp.ok) {
+        const data = (await resp.json()) as { items?: MediaTitle[] };
+        const incoming = Array.isArray(data.items) ? data.items : [];
+        if (incoming.length > 0) {
+          setSyncedCatalog((prev) => mergeCatalogItems(prev, incoming));
+          return incoming;
+        }
       }
-      return incoming;
     } catch {
-      return [];
+      // Fall through to CORS search
     }
+    const fallback = await searchFallbackCatalog(clean);
+    if (fallback.length > 0) {
+      setSyncedCatalog((prev) => mergeCatalogItems(prev, fallback));
+    }
+    return fallback;
   }, []);
 
   const loadSeriesEpisodes = useCallback(async (item: MediaTitle): Promise<SeasonData[]> => {
@@ -374,18 +416,26 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const resp = await fetch(`/api/series/episodes?title=${encodeURIComponent(item.title)}`);
-      if (!resp.ok) return [];
-      const data = (await resp.json()) as { seasons?: SeasonData[] };
-      const seasons = Array.isArray(data.seasons) ? data.seasons : [];
-      if (seasons.length > 0) {
-        setSyncedCatalog((prev) =>
-          prev.map((entry) => (entry.id === item.id ? { ...entry, seasons } : entry))
-        );
+      if (resp.ok) {
+        const data = (await resp.json()) as { seasons?: SeasonData[] };
+        const seasons = Array.isArray(data.seasons) ? data.seasons : [];
+        if (seasons.length > 0) {
+          setSyncedCatalog((prev) =>
+            prev.map((entry) => (entry.id === item.id ? { ...entry, seasons } : entry))
+          );
+          return seasons;
+        }
       }
-      return seasons;
     } catch {
-      return [];
+      // Fall through to CORS episode lookup
     }
+    const fallbackSeasons = await fetchFallbackSeriesEpisodes(item.title);
+    if (fallbackSeasons.length > 0) {
+      setSyncedCatalog((prev) =>
+        prev.map((entry) => (entry.id === item.id ? { ...entry, seasons: fallbackSeasons } : entry))
+      );
+    }
+    return fallbackSeasons;
   }, []);
 
   // Helper to persist snapshot of any dynamically synced title that the user saves or rates

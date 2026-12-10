@@ -1,5 +1,11 @@
 import type { MediaTitle, PlatformId } from '../types/media';
 import { STREAMING_PLATFORMS } from './platforms';
+import heroStageImage from '../assets/images/hero_cinema_stage_1796486637991.jpg';
+import posterMidnightSignal from '../assets/images/poster_midnight_signal_1796486638300.jpg';
+import posterGlassMeridian from '../assets/images/poster_glass_meridian_1796486639718.jpg';
+import posterAutumnHarbor from '../assets/images/poster_autumn_harbor_1796486638917.jpg';
+import posterOrbitalDrift from '../assets/images/poster_orbital_drift_1796486640757.jpg';
+import posterSolsticeChoir from '../assets/images/poster_solstice_choir_1796486640747.jpg';
 
 function offer(
   platformId: PlatformId,
@@ -15,7 +21,7 @@ function offer(
   };
 }
 
-export const HERO_STAGE_IMAGE = '/src/assets/images/hero_cinema_stage_1796486637991.jpg';
+export const HERO_STAGE_IMAGE = heroStageImage;
 
 export const CATALOG_TITLES: MediaTitle[] = [
   {
@@ -42,7 +48,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Blade Runner 2049', 'buy', '4K Dolby Vision'),
     ],
     artwork: {
-      imageUrl: '/src/assets/images/poster_midnight_signal_1796486638300.jpg',
+      imageUrl: posterMidnightSignal,
       motif: 'noir_horizon',
       paletteFrom: '#0F1B24',
       paletteTo: '#1E2A33',
@@ -99,7 +105,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
-      imageUrl: '/src/assets/images/poster_glass_meridian_1796486639718.jpg',
+      imageUrl: posterGlassMeridian,
       motif: 'brutalist_grid',
       paletteFrom: '#121821',
       paletteTo: '#222D3A',
@@ -130,7 +136,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Aftersun', 'buy', '4K HDR'),
     ],
     artwork: {
-      imageUrl: '/src/assets/images/poster_autumn_harbor_1796486638917.jpg',
+      imageUrl: posterAutumnHarbor,
       motif: 'amber_aperture',
       paletteFrom: '#1E1815',
       paletteTo: '#35271F',
@@ -161,7 +167,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('prime_video', 'Dune: Part Two', 'rent', '4K Dolby Vision'),
     ],
     artwork: {
-      imageUrl: '/src/assets/images/poster_orbital_drift_1796486640757.jpg',
+      imageUrl: posterOrbitalDrift,
       motif: 'orbital_ring',
       paletteFrom: '#17120E',
       paletteTo: '#2E2216',
@@ -192,7 +198,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'In the Mood for Love', 'rent', 'HD'),
     ],
     artwork: {
-      imageUrl: '/src/assets/images/poster_solstice_choir_1796486640747.jpg',
+      imageUrl: posterSolsticeChoir,
       motif: 'velvet_curtain',
       paletteFrom: '#231014',
       paletteTo: '#3D181E',
