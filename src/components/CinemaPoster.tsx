@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MediaTitle } from '../types/media';
 
 interface CinemaPosterProps {
@@ -9,6 +9,10 @@ interface CinemaPosterProps {
 export function CinemaPoster({ item, className = '' }: CinemaPosterProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const { artwork } = item;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [artwork.imageUrl]);
 
   if (artwork.imageUrl && !imgFailed) {
     return (

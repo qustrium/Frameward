@@ -188,6 +188,7 @@ interface RawJustWatchEdge {
       shortDescription?: string;
       runtime?: number;
       ageCertification?: string;
+      posterUrl?: string;
       genres?: Array<{ translation?: string }>;
       credits?: Array<{ role?: string; name?: string }>;
       scoring?: { imdbScore?: number; tmdbScore?: number };
@@ -274,6 +275,12 @@ function mapJustWatchNode(edge: RawJustWatchEdge): MediaTitle | null {
   const h = hashString(safeId + title);
   const palette = PALETTES[h % PALETTES.length];
   const motif = MOTIFS[h % MOTIFS.length];
+  const rawPoster = content.posterUrl?.trim();
+  const imageUrl = rawPoster
+    ? rawPoster.startsWith('http')
+      ? rawPoster
+      : `https://images.justwatch.com${rawPoster}`
+    : undefined;
 
   return {
     id: safeId,
@@ -295,6 +302,7 @@ function mapJustWatchNode(edge: RawJustWatchEdge): MediaTitle | null {
     pace,
     platforms,
     artwork: {
+      ...(imageUrl ? { imageUrl } : {}),
       motif,
       paletteFrom: palette.from,
       paletteTo: palette.to,
@@ -341,6 +349,7 @@ async function queryJustWatch(options: {
               shortDescription
               runtime
               ageCertification
+              posterUrl(profile: S592, format: JPG)
               genres { translation(language: "en") }
               credits { role name }
               scoring { imdbScore tmdbScore }
@@ -506,6 +515,63 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Episode lookup failed';
       res.status(502).json({ error: message, seasons: [] });
+    }
+  });
+
+  // Hydrate missing poster URLs for previously cached JustWatch items
+  app.get('/api/catalog/posters', async (req, res) => {
+    try {
+      const rawIds = String(req.query.ids || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => /^jw_[a-zA-Z0-9_-]+$/.test(id))
+        .slice(0, 60);
+
+      if (rawIds.length === 0) {
+        res.json({ posters: {} });
+        return;
+      }
+
+      const jwIds = rawIds.map((id) => id.replace(/^jw_/, ''));
+      const graphqlQuery = `
+        query {
+          nodes(ids: ${JSON.stringify(jwIds)}) {
+            ... on MovieOrShow {
+              id
+              content(country: "US", language: "en") {
+                posterUrl(profile: S592, format: JPG)
+              }
+            }
+          }
+        }
+      `;
+
+      const response = await fetch(JUSTWATCH_GRAPHQL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: graphqlQuery }),
+      });
+
+      if (!response.ok) {
+        res.status(502).json({ posters: {} });
+        return;
+      }
+
+      const json = (await response.json()) as {
+        data?: { nodes?: Array<{ id?: string; content?: { posterUrl?: string } } | null> };
+      };
+
+      const posters: Record<string, string> = {};
+      for (const node of json.data?.nodes || []) {
+        const p = node?.content?.posterUrl?.trim();
+        if (node?.id && p) {
+          posters[`jw_${node.id}`] = p.startsWith('http') ? p : `https://images.justwatch.com${p}`;
+        }
+      }
+
+      res.json({ posters });
+    } catch {
+      res.status(502).json({ posters: {} });
     }
   });
 

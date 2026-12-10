@@ -109,22 +109,26 @@ function mergeCatalogItems(base: MediaTitle[], incoming: MediaTitle[]): MediaTit
 
   for (const item of incoming) {
     const sig = normalizeTitleKey(item.title, item.year, item.mediaType);
-    const existingId = bySignature.get(sig);
+    const existingId = bySignature.get(sig) || (byId.has(item.id) ? item.id : undefined);
     if (existingId) {
       const prev = byId.get(existingId)!;
-      // Merge live streaming offers onto existing entry if missing
+      // Merge live streaming offers and poster image onto existing entry if missing
       const mergedOffers = [...prev.platforms];
       for (const offer of item.platforms) {
         if (!mergedOffers.some((p) => p.platformId === offer.platformId)) {
           mergedOffers.push(offer);
         }
       }
+      const nextImageUrl = prev.artwork.imageUrl || item.artwork.imageUrl;
       byId.set(existingId, {
         ...prev,
         platforms: mergedOffers,
         seasons: prev.seasons && prev.seasons.length > 0 ? prev.seasons : item.seasons,
+        artwork: nextImageUrl && nextImageUrl !== prev.artwork.imageUrl
+          ? { ...prev.artwork, imageUrl: nextImageUrl }
+          : prev.artwork,
       });
-    } else if (!byId.has(item.id)) {
+    } else {
       byId.set(item.id, item);
       bySignature.set(sig, item.id);
     }
@@ -294,6 +298,58 @@ export function FramewardProvider({ children }: { children: React.ReactNode }) {
     initialSyncTriggeredRef.current = true;
     void syncMoreCatalog('all', true);
   }, [syncMoreCatalog]);
+
+  // Hydrate poster URLs once for any cached or Firestore-restored jw_* items missing an imageUrl
+  const hydratedPosterIdsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const missingIds = syncedCatalog
+      .filter(
+        (item) =>
+          item.id.startsWith('jw_') &&
+          !item.artwork.imageUrl &&
+          !hydratedPosterIdsRef.current.has(item.id)
+      )
+      .map((item) => item.id)
+      .slice(0, 60);
+
+    if (missingIds.length === 0) return;
+    missingIds.forEach((id) => hydratedPosterIdsRef.current.add(id));
+
+    void (async () => {
+      try {
+        const resp = await fetch(
+          `/api/catalog/posters?ids=${encodeURIComponent(missingIds.join(','))}`
+        );
+        if (!resp.ok || !isMountedRef.current) return;
+        const data = (await resp.json()) as { posters?: Record<string, string> };
+        const posters = data.posters || {};
+        if (Object.keys(posters).length === 0 || !isMountedRef.current) return;
+
+        setSyncedCatalog((prev) => {
+          let changed = false;
+          const next = prev.map((entry) => {
+            const url = posters[entry.id];
+            if (url && !entry.artwork.imageUrl) {
+              changed = true;
+              return { ...entry, artwork: { ...entry.artwork, imageUrl: url } };
+            }
+            return entry;
+          });
+          return changed ? next : prev;
+        });
+      } catch {
+        // Ignore transient poster lookup errors; CinemaPoster renders SVG fallback
+      }
+    })();
+  }, [syncedCatalog]);
 
   const searchLiveCatalog = useCallback(async (queryText: string): Promise<MediaTitle[]> => {
     const clean = queryText.trim();

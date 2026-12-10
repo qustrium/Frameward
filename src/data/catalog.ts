@@ -241,6 +241,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/191387508/s592/dark.jpg',
       motif: 'orbital_ring',
       paletteFrom: '#0F1419',
       paletteTo: '#1D252E',
@@ -280,6 +281,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/330389824/s592/andor.jpg',
       motif: 'noir_horizon',
       paletteFrom: '#161412',
       paletteTo: '#29221D',
@@ -328,6 +330,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/139397525/s592/succession.jpg',
       motif: 'brutalist_grid',
       paletteFrom: '#121318',
       paletteTo: '#21242E',
@@ -377,6 +380,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/346903971/s592/the-bear.jpg',
       motif: 'chromatic_prism',
       paletteFrom: '#101820',
       paletteTo: '#1E2C3A',
@@ -407,6 +411,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Past Lives', 'buy', '4K Dolby Vision'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/305210032/s592/past-lives.jpg',
       motif: 'amber_aperture',
       paletteFrom: '#181622',
       paletteTo: '#29253B',
@@ -444,6 +449,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/313866771/s592/fallout-2023.jpg',
       motif: 'orbital_ring',
       paletteFrom: '#151914',
       paletteTo: '#262C20',
@@ -473,6 +479,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Arrival', 'rent', '4K Dolby Vision'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/302218887/s592/arrival-2016.jpg',
       motif: 'orbital_ring',
       paletteFrom: '#14171A',
       paletteTo: '#23282D',
@@ -514,6 +521,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/309349704/s592/shogun-2024.jpg',
       motif: 'velvet_curtain',
       paletteFrom: '#1C1311',
       paletteTo: '#2E1E19',
@@ -544,6 +552,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Anatomy of a Fall', 'buy', '4K HDR'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/309145805/s592/anatomie-dune-chute.jpg',
       motif: 'brutalist_grid',
       paletteFrom: '#15181D',
       paletteTo: '#242933',
@@ -589,6 +598,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/349310634/s592/slow-horses.jpg',
       motif: 'noir_horizon',
       paletteFrom: '#141714',
       paletteTo: '#232822',
@@ -619,6 +629,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('prime_video', 'Parasite', 'rent', '4K HDR'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/130011621/s592/parasite-2019.jpg',
       motif: 'brutalist_grid',
       paletteFrom: '#111613',
       paletteTo: '#1F2923',
@@ -649,6 +660,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('prime_video', 'Spider-Man: Across the Spider-Verse', 'rent', '4K Dolby Vision'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/305309017/s592/spider-man-into-the-spider-verse-2.jpg',
       motif: 'chromatic_prism',
       paletteFrom: '#1A111D',
       paletteTo: '#2F1B33',
@@ -690,6 +702,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/130849429/s592/chernobyl.jpg',
       motif: 'noir_horizon',
       paletteFrom: '#121514',
       paletteTo: '#1E2521',
@@ -735,6 +748,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/255388636/s592/arcane.jpg',
       motif: 'chromatic_prism',
       paletteFrom: '#131624',
       paletteTo: '#242942',
@@ -765,6 +779,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Ex Machina', 'buy', '4K HDR'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/183412567/s592/ex-machina.jpg',
       motif: 'amber_aperture',
       paletteFrom: '#14171A',
       paletteTo: '#22282B',
@@ -802,6 +817,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/143204207/s592/mindhunter.jpg',
       motif: 'noir_horizon',
       paletteFrom: '#141310',
       paletteTo: '#24211A',
@@ -842,6 +858,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/256746037/s592/station-eleven.jpg',
       motif: 'velvet_curtain',
       paletteFrom: '#161A1E',
       paletteTo: '#262E35',
@@ -872,6 +889,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'Spirited Away', 'buy', 'HD'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/355163221/s592/spirited-away.jpg',
       motif: 'amber_aperture',
       paletteFrom: '#18141E',
       paletteTo: '#2E2336',
@@ -901,6 +919,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('apple_tv', 'The Holdovers', 'rent', '4K Dolby Vision'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/309896363/s592/the-holdovers.jpg',
       motif: 'velvet_curtain',
       paletteFrom: '#1D1814',
       paletteTo: '#30261F',
@@ -948,6 +967,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/302899484/s592/better-call-saul.jpg',
       motif: 'brutalist_grid',
       paletteFrom: '#1B1612',
       paletteTo: '#30261D',
@@ -978,6 +998,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('prime_video', 'Free Solo', 'rent', '4K HDR'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/124054476/s592/free-solo.jpg',
       motif: 'noir_horizon',
       paletteFrom: '#13181D',
       paletteTo: '#222D36',
@@ -1014,6 +1035,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       },
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/269333414/s592/pachinko.jpg',
       motif: 'amber_aperture',
       paletteFrom: '#1C1414',
       paletteTo: '#312120',
@@ -1044,6 +1066,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('hulu', 'The Prestige', 'subscription', 'HD'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/55085098/s592/the-prestige.jpg',
       motif: 'velvet_curtain',
       paletteFrom: '#121319',
       paletteTo: '#222431',
@@ -1073,6 +1096,7 @@ export const CATALOG_TITLES: MediaTitle[] = [
       offer('disney_plus', 'Summer of Soul', 'subscription', '4K HDR'),
     ],
     artwork: {
+      imageUrl: 'https://images.justwatch.com/poster/241809044/s592/summer-of-soul-or-when-the-revolution-could-not-be-televised.jpg',
       motif: 'chromatic_prism',
       paletteFrom: '#1F1410',
       paletteTo: '#382319',
